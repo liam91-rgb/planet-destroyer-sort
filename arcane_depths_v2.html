@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arcane Depths — Prototype V2</title>
+<style>
+:root{--glass:rgba(9,15,31,.88);--line:rgba(132,190,255,.25);--cyan:#83eaff;--gold:#ffd98a}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b19;color:#f2f5ff;font-family:Inter,system-ui,Arial,sans-serif}
+canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+.panel{background:var(--glass);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px #0007;backdrop-filter:blur(12px)}
+#top{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:22px;padding:10px 18px;align-items:center;min-width:500px;justify-content:center}
+.stat{text-align:center;color:#aabbd6;font-size:10px;letter-spacing:1px}.stat b{display:block;color:white;font-size:18px;letter-spacing:0;margin-top:3px}
+#depthBox{min-width:150px}#depthTrack{height:6px;background:#29334b;border-radius:10px;overflow:hidden;margin-top:5px}#depthFill{height:100%;width:0;background:linear-gradient(90deg,#7ce8ff,#bd8bff)}
+#left{position:absolute;left:14px;top:14px;padding:12px;width:185px;pointer-events:auto}
+h3{font-size:12px;letter-spacing:1.2px;color:var(--cyan);margin:0 0 10px}
+button{font:inherit;color:#f2f5ff;cursor:pointer}
+.action{display:flex;width:100%;justify-content:space-between;align-items:center;gap:6px;text-align:left;background:#18243d;border:1px solid #344b6c;border-radius:9px;padding:9px;margin:6px 0;font-size:11px}
+.action:hover:not(:disabled){border-color:var(--cyan);background:#223454}.action:disabled{opacity:.42;cursor:not-allowed}
+.action small{color:#a7bad4}.action strong{color:var(--gold);white-space:nowrap}
+#bottom{position:absolute;bottom:15px;left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:auto}
+.spell{min-width:112px;background:rgba(10,18,37,.9);border:1px solid #40516d;border-radius:11px;padding:9px 11px;text-align:center;font-size:12px}
+.spell small{display:block;color:#9eb2cf;font-size:10px;margin-top:3px}.spell.active{border-color:var(--cyan);box-shadow:0 0 18px #65dfff55;background:#19314b}
+#hint{position:absolute;bottom:76px;left:50%;transform:translateX(-50%);font-size:11px;color:#c1cee1;text-shadow:0 2px 6px black;white-space:nowrap}
+#crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:18px;height:18px;border:1px solid #dffaffaa;border-radius:50%;box-shadow:0 0 10px #8beaff88}
+#crosshair:after{content:"";position:absolute;left:7px;top:7px;width:4px;height:4px;border-radius:50%;background:#fff}
+#toast{position:absolute;top:82px;left:50%;transform:translateX(-50%);padding:9px 15px;border-radius:20px;background:#101b32dd;border:1px solid #8ceaff55;opacity:0;transition:opacity .2s;font-size:12px}
+#wandLabel{position:absolute;right:20px;bottom:20px;color:#d9e8ff;font-size:10px;text-shadow:0 2px 6px #000}
+#menuShade{position:fixed;inset:0;background:#030614bb;display:flex;align-items:center;justify-content:center;z-index:5;pointer-events:auto}
+.modal{width:min(520px,92vw);max-height:86vh;overflow:auto;padding:22px}
+.modal h1{font-size:24px;margin:0 0 5px}.muted{color:#a9bad3;font-size:12px;line-height:1.5}
+.primary{background:linear-gradient(120deg,#246d91,#644c9b);border:1px solid #91eaff66;border-radius:10px;padding:11px 16px;font-weight:700;width:100%;margin-top:12px}
+.secondary{background:#1b2944;border:1px solid #435777;border-radius:9px;padding:9px 12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:9px 0;font-size:12px}
+.keybtn{background:#1a2945;border:1px solid #59718f;border-radius:7px;padding:7px 12px;min-width:65px}
+#settingsRows label{color:#c6d6ec}
+#pauseBtn{position:absolute;right:14px;top:14px;pointer-events:auto;background:#111d34dd;border:1px solid #506989;border-radius:9px;padding:8px 11px}
+#bag{position:absolute;right:14px;top:64px;width:175px;padding:12px}
+#bag .bar{height:7px;background:#29334b;border-radius:8px;overflow:hidden;margin:6px 0}#bagFill{height:100%;width:0;background:linear-gradient(90deg,#55d9e8,#a78bfa)}
+#bagText{font-size:10px;color:#b8c8dd}
+#shopInfo{font-size:10px;color:#9fb3d0;line-height:1.45;margin-top:9px}
+@media(max-width:760px){#top{top:8px;min-width:0;width:96vw;gap:10px;padding:8px}.stat b{font-size:14px}#left{top:auto;bottom:145px;left:8px;width:150px;padding:8px}#bag{right:8px;top:58px;width:145px}#bottom{bottom:8px;gap:4px;width:98vw;justify-content:center}.spell{min-width:0;flex:1;padding:8px 4px;font-size:10px}.spell small{display:none}#hint{bottom:60px;font-size:9px}#pauseBtn{top:58px}}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="top" class="panel">
+  <div class="stat">POUSSIÈRE <b id="dust">0</b></div>
+  <div class="stat">PROFONDEUR <b id="depth">Surface</b></div>
+  <div class="stat" id="depthBox">COUCHE <b id="layer">1 / 5</b><div id="depthTrack"><div id="depthFill"></div></div></div>
+ </div>
+ <aside id="left" class="panel">
+  <h3>BOUTIQUE</h3>
+  <button class="action" id="buyPower"><span>Puissance du sort<br><small>+25 % récolte</small></span><strong id="powerCost">80 ✦</strong></button>
+  <button class="action" id="buyRadius"><span>Rayon magique<br><small>Zone +15 %</small></span><strong id="radiusCost">100 ✦</strong></button>
+  <button class="action" id="buyBag"><span>Sac plus grand<br><small>+250 capacité</small></span><strong id="bagCost">120 ✦</strong></button>
+  <div id="shopInfo">Les améliorations deviennent essentielles lorsque tu descends vers le noyau.</div>
+ </aside>
+ <aside id="bag" class="panel">
+  <h3>SAC MAGIQUE</h3><div style="font-size:17px;font-weight:700"><span id="bagCount">0</span> <span style="font-size:10px;color:#9eb2cf">/ <span id="bagMax">500</span></span></div>
+  <div class="bar"><div id="bagFill"></div></div><div id="bagText">Poussière stockée</div>
+  <button class="action" id="sell">Vendre la poussière <strong id="sellValue">0 ✦</strong></button>
+ </aside>
+ <button id="pauseBtn">☰ Menu</button>
+ <div id="crosshair"></div><div id="toast"></div>
+ <div id="hint">ZQSD : bouger · Souris : regarder · Clic gauche : récolte de zone · E : boutique</div>
+ <div id="bottom">
+  <button class="spell active" data-spell="0">1 · Aspiration<small>Zone équilibrée</small></button>
+  <button class="spell" data-spell="1">2 · Pulsation<small>Grande zone</small></button>
+  <button class="spell" data-spell="2">3 · Concentré<small>Très puissant</small></button>
+ </div>
+</div>
+<div id="menuShade">
+ <div class="modal panel" id="mainMenu">
+  <h1>ARCANE DEPTHS</h1>
+  <p class="muted">Prototype V2 · Explore une planète magique, récolte sa poussière et descends progressivement vers son noyau. Les ressources extraites ne réapparaissent pas.</p>
+  <p class="muted">Clique sur jouer, puis clique dans le monde pour capturer la souris. Utilise ZQSD pour te déplacer et vise les amas de poussière pour les récolter.</p>
+  <button class="primary" id="play">JOUER</button>
+  <button class="secondary" id="openSettings" style="width:100%;margin-top:8px">PARAMÈTRES & COMMANDES</button>
+  <button class="secondary" id="resetSave" style="width:100%;margin-top:8px">Recommencer la partie</button>
+  <p class="muted" style="margin-top:14px">Cette version est une base de test : la création libre de sorts et les couches souterraines détaillées seront développées ensuite.</p>
+ </div>
+ <div class="modal panel" id="settingsMenu" hidden>
+  <h1>Paramètres</h1><p class="muted">Clique sur une touche puis appuie sur la nouvelle touche à utiliser.</p>
+  <div id="settingsRows"></div>
+  <div class="row"><label>Sensibilité souris</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1" value="1"></div>
+  <div class="row"><label>Volume des effets</label><input id="volume" type="range" min="0" max="1" step="0.1" value="0.5"></div>
+  <button class="primary" id="settingsBack">RETOUR</button>
+ </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(()=>{"use strict";
+const $=id=>document.getElementById(id);
+const SAVE="arcaneDepthsV2";
+const defaults={dust:0,bag:0,bagMax:500,power:1,radius:1,layer:0,layerProgress:0,sold:0,spell:0,keys:{forward:"z",back:"s",left:"q",right:"d",jump:" ",shop:"e"},sens:1,volume:.5};
+let state={...defaults,keys:{...defaults.keys}};
+try{const s=JSON.parse(localStorage.getItem(SAVE));if(s)state={...defaults,...s,keys:{...defaults.keys,...(s.keys||{})}}}catch(e){}
+const save=()=>{try{localStorage.setItem(SAVE,JSON.stringify(state))}catch(e){}};
+let scene,camera,renderer,clock,world,wand,wandGlow,player={velocity:new THREE.Vector3(),grounded:true},locked=false,gameStarted=false;
+let yaw=0,pitch=0,keysDown={},resources=[],particles=[],spellCooldown=0,toastTimer=0,settingsTarget=null;
+const raycaster=new THREE.Raycaster();
+const layerNames=["Surface","Sous-sol","Cavernes","Profondeurs","Noyau"];
+const layerColors=[0x153b49,0x243b62,0x38295f,0x522d66,0x6a2c50];
+const layerValues=[1,2.4,5,11,25];
+const layerQuotas=[900,1500,2300,3300,4600];
+const spellDefs=[{name:"Aspiration",radius:5.2,mult:1,cool:1.1,cost:0},{name:"Pulsation",radius:8,mult:.72,cool:2.1,cost:0},{name:"Concentré",radius:3.3,mult:2.6,cool:1.8,cost:0}];
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x101b35);scene.fog=new THREE.FogExp2(0x101b35,.012);
+ camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.1,350);camera.position.set(0,2.1,10);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.appendChild(renderer.domElement);
+ clock=new THREE.Clock();world=new THREE.Group();scene.add(world);
+ scene.add(new THREE.HemisphereLight(0xb9d8ff,0x17122d,1.65));
+ const keyLight=new THREE.DirectionalLight(0xd8f4ff,2.1);keyLight.position.set(-12,22,10);keyLight.castShadow=true;scene.add(keyLight);
+ const glow=new THREE.PointLight(0x65bfff,85,75);glow.position.set(0,8,-8);scene.add(glow);
+ buildWand();buildWorld();bind();refresh();animate();
+}
+function mat(color,rough=.8,emissive=0,ei=0){return new THREE.MeshStandardMaterial({color,roughness:rough,emissive,emissiveIntensity:ei})}
+function buildWorld(){
+ const ground=new THREE.Mesh(new THREE.CircleGeometry(85,80),mat(0x172b3b));ground.rotation.x=-Math.PI/2;ground.position.y=-.12;ground.receiveShadow=true;world.add(ground);
+ const grid=new THREE.GridHelper(170,55,0x326079,0x25445b);grid.position.y=-.1;grid.material.transparent=true;grid.material.opacity=.17;world.add(grid);
+ // Magical rock formations and luminous trees frame the open clearing.
+ for(let i=0;i<34;i++){
+  const a=i/34*Math.PI*2,r=23+(i%4)*4,x=Math.cos(a)*r,z=Math.sin(a)*r-8;
+  const h=3+(i*7%8);
+  const rock=new THREE.Mesh(new THREE.ConeGeometry(1.2+(i%3)*.5,h,5),mat(i%2?0x263e62:0x3c326b,.9,0x142c65,.5));
+  rock.position.set(x,h/2-0.1,z);rock.rotation.z=(i%3-.9)*.12;rock.castShadow=true;world.add(rock);
+  const orb=new THREE.Mesh(new THREE.IcosahedronGeometry(.35+(i%3)*.1,1),new THREE.MeshBasicMaterial({color:i%3===0?0x64eaff:0xb68aff}));
+  orb.position.set(x,h+.5,z);world.add(orb);
+  const pl=new THREE.PointLight(i%3===0?0x59dfff:0x9d72ff,5,9);pl.position.copy(orb.position);world.add(pl);
+ }
+ // Central extraction shaft: its depth and rings change as layers are mined.
+ const shaft=new THREE.Mesh(new THREE.CylinderGeometry(8,10,1.5,48,1,true),new THREE.MeshStandardMaterial({color:0x080d20,side:THREE.DoubleSide,roughness:1}));
+ shaft.position.set(0,-.8,-19);world.add(shaft);
+ const hole=new THREE.Mesh(new THREE.CircleGeometry(8,48),new THREE.MeshBasicMaterial({color:0x050817}));hole.rotation.x=-Math.PI/2;hole.position.set(0,-.03,-19);world.add(hole);
+ for(let i=0;i<5;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(8.3-i*.55,.12,8,64),new THREE.MeshBasicMaterial({color:[0x66eaff,0x7d9dff,0xb17bff,0xe18bff,0xffa45d][i]}));ring.position.set(0,.05-i*.08,-19);ring.rotation.x=Math.PI/2;world.add(ring)}
+ // Crystal clusters around the clearing.
+ for(let i=0;i<20;i++)spawnResource(i);
+}
+function spawnResource(i){
+ const a=Math.random()*Math.PI*2,r=5+Math.random()*17,x=Math.cos(a)*r,z=-8+Math.sin(a)*r;
+ const tier=Math.random()<.72?0:(Math.random()<.8?1:2);
+ const group=new THREE.Group();group.position.set(x,.65+Math.random()*1.1,z);
+ const colors=[0x68eaff,0xb28aff,0xffd477],sizes=[.42,.58,.75];
+ const crystal=new THREE.Mesh(new THREE.OctahedronGeometry(sizes[tier],0),new THREE.MeshStandardMaterial({color:colors[tier],emissive:colors[tier],emissiveIntensity:.75,roughness:.22,metalness:.15}));
+ crystal.rotation.set(Math.random(),Math.random(),Math.random());crystal.castShadow=true;group.add(crystal);
+ const halo=new THREE.Mesh(new THREE.TorusGeometry(sizes[tier]*1.15,.035,6,24),new THREE.MeshBasicMaterial({color:colors[tier],transparent:true,opacity:.8}));halo.rotation.x=Math.PI/2;group.add(halo);
+ group.userData={value:[35,85,180][tier],tier,baseY:group.position.y,phase:Math.random()*6.28,alive:true};world.add(group);resources.push(group);
+}
+function buildWand(){
+ wand=new THREE.Group();
+ const wood=new THREE.Mesh(new THREE.CylinderGeometry(.055,.085,.95,10),mat(0x5b352d));wood.rotation.x=-.22;wood.position.set(.42,-.42,-.68);wand.add(wood);
+ const grip=new THREE.Mesh(new THREE.TorusGeometry(.09,.025,8,18),mat(0xc69b55,.45,0x8c5c22,.4));grip.position.set(.42,-.1,-.66);grip.rotation.x=Math.PI/2;wand.add(grip);
+ const tip=new THREE.Mesh(new THREE.IcosahedronGeometry(.14,1),new THREE.MeshBasicMaterial({color:0x85eaff}));tip.position.set(.42,.06,-.78);wand.add(tip);
+ wandGlow=new THREE.PointLight(0x6deaff,1.2,3);wandGlow.position.copy(tip.position);wand.add(wandGlow);
+ camera.add(wand);scene.add(camera);
+}
+function bind(){
+ addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+ document.addEventListener("pointerlockchange",()=>{locked=document.pointerLockElement===renderer.domElement;if(!locked&&gameStarted&&$("menuShade").style.display==="none")showPause()});
+ document.addEventListener("mousemove",e=>{if(!locked)return;yaw-=e.movementX*.002*state.sens;pitch-=e.movementY*.002*state.sens;pitch=Math.max(-1.35,Math.min(1.35,pitch));camera.rotation.set(pitch,yaw,0,"YXZ")});
+ renderer.domElement.addEventListener("click",()=>{if(gameStarted&&!locked){renderer.domElement.requestPointerLock()}});
+ document.addEventListener("contextmenu",e=>e.preventDefault());
+ document.addEventListener("mousedown",e=>{if(e.button===0&&locked)castSpell()});
+ document.addEventListener("keydown",e=>{
+  if(settingsTarget){state.keys[settingsTarget]=e.key.toLowerCase();settingsTarget=null;save();renderSettings();e.preventDefault();return}
+  if(e.repeat)return;keysDown[e.key.toLowerCase()]=true;
+  if(e.key==="Escape"&&locked){document.exitPointerLock();return}
+  if(e.key==="1"||e.key==="2"||e.key==="3"){state.spell=Number(e.key)-1;refresh()}
+  if(e.key.toLowerCase()===state.keys.shop){document.exitPointerLock();showShop()}
+  if(e.code==="Space"&&player.grounded){player.velocity.y=7;player.grounded=false}
+ });
+ document.addEventListener("keyup",e=>keysDown[e.key.toLowerCase()]=false);
+ $("play").onclick=()=>{gameStarted=true;$("menuShade").style.display="none";renderer.domElement.requestPointerLock()};
+ $("openSettings").onclick=()=>{ $("mainMenu").hidden=true;$("settingsMenu").hidden=false;renderSettings()};
+ $("settingsBack").onclick=()=>{$("settingsMenu").hidden=true;$("mainMenu").hidden=false};
+ $("pauseBtn").onclick=()=>{document.exitPointerLock();showPause()};
+ $("resetSave").onclick=()=>{if(confirm("Effacer la sauvegarde et recommencer ?")){localStorage.removeItem(SAVE);location.reload()}};
+ $("buyPower").onclick=()=>buy("power",80+Math.round((state.power-1)*150),()=>state.power*=1.25);
+ $("buyRadius").onclick=()=>buy("radius",100+Math.round((state.radius-1)*180),()=>state.radius*=1.15);
+ $("buyBag").onclick=()=>buy("bag",120+Math.round((state.bagMax-500)*.22),()=>state.bagMax+=250);
+ $("sell").onclick=()=>{if(state.bag<=0)return;state.dust+=Math.floor(state.bag);state.sold+=state.bag;state.bag=0;save();refresh();toast("Poussière vendue !")};
+ document.querySelectorAll(".spell").forEach(b=>b.onclick=()=>{state.spell=Number(b.dataset.spell);refresh()});
+}
+function renderSettings(){
+ const names={forward:"Avancer",back:"Reculer",left:"Aller à gauche",right:"Aller à droite",jump:"Sauter",shop:"Ouvrir la boutique"};
+ $("settingsRows").innerHTML="";
+ for(const [k,n] of Object.entries(names)){const row=document.createElement("div");row.className="row";const lab=document.createElement("label");lab.textContent=n;const btn=document.createElement("button");btn.className="keybtn";btn.textContent=state.keys[k]===" "?"ESPACE":state.keys[k].toUpperCase();btn.onclick=()=>{settingsTarget=k;btn.textContent="Appuie…"};row.append(lab,btn);$("settingsRows").append(row)}
+ $("sens").value=state.sens;$("volume").value=state.volume;
+ $("sens").oninput=e=>{state.sens=Number(e.target.value);save()};$("volume").oninput=e=>{state.volume=Number(e.target.value);save()};
+}
+function showPause(){
+ $("menuShade").style.display="flex";$("mainMenu").hidden=false;$("settingsMenu").hidden=true;
+ $("play").textContent="REPRENDRE";
+}
+function showShop(){
+ $("menuShade").style.display="flex";$("mainMenu").hidden=false;$("settingsMenu").hidden=true;
+ $("mainMenu").querySelector("h1").textContent="BOUTIQUE MAGIQUE";
+ $("mainMenu").querySelector(".muted").textContent="Achète des améliorations depuis le panneau de boutique, puis reprends ton exploration.";
+ $("play").textContent="REPRENDRE";
+}
+function buy(type,cost,fn){if(state.dust<cost){toast("Pas assez de poussière vendue");return}state.dust-=cost;fn();save();refresh();toast("Amélioration achetée !")}
+function castSpell(){
+ if(spellCooldown>0)return;
+ const def=spellDefs[state.spell];spellCooldown=def.cool;
+ raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+ // Le sort se déclenche sur un point devant le joueur, même si le viseur regarde l'horizon.
+ const direction=new THREE.Vector3();camera.getWorldDirection(direction);
+ const hit=camera.position.clone().add(direction.multiplyScalar(14));
+ hit.y=0;
+ const dist=camera.position.distanceTo(hit);if(dist>38||dist<1){toast("Vise une zone plus proche");return}
+ const radius=def.radius*state.radius;
+ let gained=0,removed=0;
+ for(const node of [...resources]){
+  if(!node.userData.alive)continue;
+  const dx=node.position.x-hit.x,dz=node.position.z-hit.z;
+  if(Math.hypot(dx,dz)<=radius&&node.position.distanceTo(hit)<radius+2){
+   const amount=Math.floor(node.userData.value*def.mult*state.power*layerValues[state.layer]);
+   const room=state.bagMax-state.bag,actual=Math.min(room,amount);state.bag+=actual;gained+=actual;
+   node.userData.alive=false;world.remove(node);node.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});resources.splice(resources.indexOf(node),1);removed++;
+  }
+ }
+ makePulse(hit,radius);wandGlow.intensity=8;setTimeout(()=>{if(wandGlow)wandGlow.intensity=1.2},180);
+ if(removed===0)toast("Aucune ressource dans la zone");
+ else{state.layerProgress+=gained;toast("+"+gained+" poussières magiques");checkLayer()}
+ save();refresh();
+}
+function makePulse(p,r){
+ const ring=new THREE.Mesh(new THREE.RingGeometry(r*.88,r,48),new THREE.MeshBasicMaterial({color:0x8beaff,transparent:true,opacity:.8,side:THREE.DoubleSide}));
+ ring.rotation.x=-Math.PI/2;ring.position.set(p.x,.08,p.z);scene.add(ring);particles.push({mesh:ring,life:.45,max:.45});
+ const light=new THREE.PointLight(0x65dfff,4,12);light.position.set(p.x,1,p.z);scene.add(light);particles.push({mesh:light,life:.25,max:.25});
+}
+function checkLayer(){
+ const quota=layerQuotas[state.layer];if(state.layerProgress>=quota&&state.layer<4){
+  state.layer++;state.layerProgress=0;const old=scene.fog.color;scene.fog.color.setHex(layerColors[state.layer]);scene.background.setHex(layerColors[state.layer]);toast("Nouvelle couche découverte : "+layerNames[state.layer]);
+  // New, more valuable deposits appear deeper in the shaft region.
+  for(let i=0;i<12;i++)spawnResource(i);
+ }else if(state.layer===4&&state.layerProgress>=quota){toast("Le noyau est épuisé : planète terminée !")}
+}
+function refresh(){
+ $("dust").textContent=Math.floor(state.dust).toLocaleString("fr-FR");$("depth").textContent=layerNames[state.layer];$("layer").textContent=(state.layer+1)+" / 5";
+ $("depthFill").style.width=Math.min(100,state.layerProgress/layerQuotas[state.layer]*100)+"%";
+ $("bagCount").textContent=Math.floor(state.bag).toLocaleString("fr-FR");$("bagMax").textContent=state.bagMax;$("bagFill").style.width=state.bag/state.bagMax*100+"%";
+ $("sellValue").textContent=Math.floor(state.bag).toLocaleString("fr-FR")+" ✦";
+ $("powerCost").textContent=(80+Math.round((state.power-1)*150))+" ✦";$("radiusCost").textContent=(100+Math.round((state.radius-1)*180))+" ✦";$("bagCost").textContent=(120+Math.round((state.bagMax-500)*.22))+" ✦";
+ document.querySelectorAll(".spell").forEach((b,i)=>b.classList.toggle("active",i===state.spell));
+}
+function toast(msg){$("toast").textContent=msg;$("toast").style.opacity=1;toastTimer=2.2}
+function animate(){
+ requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+ if(locked){
+  const dir=new THREE.Vector3();camera.getWorldDirection(dir);dir.y=0;dir.normalize();const right=new THREE.Vector3().crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();
+  const move=new THREE.Vector3();if(keysDown[state.keys.forward])move.add(dir);if(keysDown[state.keys.back])move.sub(dir);if(keysDown[state.keys.right])move.add(right);if(keysDown[state.keys.left])move.sub(right);
+  if(move.lengthSq()>0){move.normalize().multiplyScalar(8*dt);camera.position.add(move)}
+  player.velocity.y-=18*dt;camera.position.y+=player.velocity.y*dt;if(camera.position.y<=2.1){camera.position.y=2.1;player.velocity.y=0;player.grounded=true}
+  camera.position.x=Math.max(-38,Math.min(38,camera.position.x));camera.position.z=Math.max(-45,Math.min(28,camera.position.z));
+ }
+ resources.forEach(n=>{n.position.y=n.userData.baseY+Math.sin(clock.elapsedTime*1.5+n.userData.phase)*.18;n.rotation.y+=dt*.45});
+ for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;if(p.mesh.material&&p.mesh.material.opacity!==undefined)p.mesh.material.opacity=Math.max(0,p.life/p.max*.8);if(p.mesh.scale&&p.mesh.isMesh)p.mesh.scale.setScalar(1+(1-p.life/p.max)*.18);if(p.life<=0){scene.remove(p.mesh);if(p.mesh.geometry)p.mesh.geometry.dispose();if(p.mesh.material)p.mesh.material.dispose();particles.splice(i,1)}}
+ spellCooldown=Math.max(0,spellCooldown-dt);if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$("toast").style.opacity=0}
+ renderer.render(scene,camera);
+}
+init();
+})();
+</script>
+</body></html>
