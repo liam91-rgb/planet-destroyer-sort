@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Atelier des sorts</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0820;color:#eee8fa;font:13px system-ui,sans-serif}
+#app{display:grid;grid-template-columns:230px 1fr 260px;height:100%}
+aside{background:#171030;padding:12px;overflow-y:auto}
+h3{margin:14px 0 6px;font-size:11px;color:#c7a2ff;text-transform:uppercase;letter-spacing:1px}
+h3:first-child{margin-top:0}
+button,input,select{font:inherit;color:inherit;background:#2a1e50;border:1px solid #55417f;border-radius:7px;padding:6px 8px}
+button{cursor:pointer}button:hover{border-color:#8deaff}
+.on{border-color:#8deaff;background:#3b2a72}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#list button{display:block;width:100%;text-align:left;margin-bottom:4px}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
+label input[type=range]{width:130px;padding:0;border:0}
+label select{width:150px}
+input[type=color]{width:60px;height:28px;padding:2px}
+#view{position:relative;min-width:0}
+canvas{display:block;touch-action:none}
+#bar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}
+#help{position:absolute;bottom:10px;left:0;right:0;text-align:center;color:#bdb0da;pointer-events:none}
+#name{width:100%}
+.rec{width:100%;margin-bottom:6px;border-color:#ff6b7d}
+#partProps .grid button{font-size:12px;padding:5px 3px}
+</style>
+</head>
+<body>
+<div id="app">
+<aside>
+  <h3>Mes sorts</h3><div id="list"></div>
+  <div class="grid"><button id="new">+ Nouveau</button><button id="copy">Copier</button><button id="del">Supprimer</button><button id="orig">D'origine</button></div>
+  <h3>Ajouter une forme</h3><div id="shapes" class="grid"></div>
+  <h3>Ajouter un effet</h3><div id="fx" class="grid"></div>
+  <h3>Sauvegarde en fichier</h3>
+  <div class="grid"><button id="export">Exporter</button><button id="import">Importer</button></div>
+  <input type="file" id="file" accept=".json" hidden>
+</aside>
+<main id="view">
+  <div id="bar"><button id="build" class="on">Construire</button><button id="test">▶ Tester le sort</button><button id="pause">⏸ Figer</button><button id="undo">↶ Annuler</button></div>
+  <div id="help"></div>
+</main>
+<aside>
+  <h3>Nom du sort</h3><input id="name" maxlength="30">
+  <h3>Comment il agit</h3><div id="spellProps"></div>
+  <h3>Pièce choisie</h3><div id="partProps"></div>
+</aside>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), SAVE="atelierSorts1";
+const SHAPES={cube:"Cube",black:"Cube noir",sphere:"Boule",cylinder:"Cylindre",cone:"Pointe",ring:"Anneau",crystal:"Cristal",bolt:"Zigzag",star:"Étoile",heart:"Cœur",pyramid:"Pyramide",disc:"Disque",rock:"Rocher",spiral:"Spirale",arrow:"Flèche",moon:"Croissant"};
+const FX={sparks:"Étincelles",flames:"Flammes",smoke:"Fumée",light:"Halo",bubbles:"Bulles",tornado:"Tornade",electric:"Électricité",magic:"Pluie magique"};
+const ANIMS={none:"Immobile",spin:"Tourner",orbit:"Tourner autour",grow:"Grossir",shrink:"Rétrécir",pulse:"Battre",blink:"Clignoter",shake:"Trembler",rise:"Monter",side:"Gauche-droite",bounce:"Rebondir",forward:"Avant-arrière",helix:"En spirale",swing:"Se balancer",path:"Mon dessin (boucle)",pingpong:"Mon dessin (aller-retour)"};
+const TYPES={projectile:"Projectile",strike:"Foudre (instantané)",beam:"Rayon continu",wave:"Onde au sol",blast:"Grosse détonation"};
+
+// ===== Sorts de base, construits avec les mêmes pièces que les tiens =====
+const P=(shape,color,x=0,y=0,z=0,size=1,anim="none",rate=1,rz=0)=>({shape,color,x,y,z,sx:size,sy:size,sz:size,rx:0,ry:0,rz,anim,rate});
+const BASE=[
+ {name:"Éclair",type:"strike",radius:3,speed:30,cooldown:.4,parts:[P("bolt","#9fe8ff",0,0,0,1.4,"shake",2),P("bolt","#ffffff",.15,0,.1,1,"blink",3),P("sparks","#9fe8ff",0,-1.2,0,1)]},
+ {name:"Boule de feu",type:"projectile",radius:5,speed:18,cooldown:.9,parts:[P("sphere","#ffcc55",0,0,0,1,"pulse",2),P("flames","#ff6a2a",0,0,0,1.4),P("ring","#ff8a3c",0,0,0,1.2,"spin",3),P("smoke","#6a5a66",0,0,0,1)]},
+ {name:"Onde de choc",type:"wave",radius:7,speed:10,cooldown:1.4,parts:[P("ring","#b58aff",0,0,0,1.4,"grow",1),P("ring","#ffffff",0,0,0,.8,"grow",1.6),P("light","#b58aff",0,0,0,1)]},
+ {name:"Laser",type:"beam",radius:1.5,speed:30,cooldown:.1,parts:[P("sphere","#ff4fd8",0,0,0,.6,"pulse",3),P("ring","#ffb8ee",0,0,0,.8,"spin",4),P("light","#ff4fd8",0,0,0,1)]},
+ {name:"Explosion",type:"blast",radius:9,speed:12,cooldown:2.5,parts:[P("sphere","#ffd27a",0,0,0,1.2,"grow",1),P("flames","#ff4a2a",0,0,0,2),P("sparks","#ffe0a0",0,0,0,2),P("black","#000000",0,0,0,.5,"orbit",2)]}
+];
+const clone=o=>JSON.parse(JSON.stringify(o));
+
+// ===== Données et sauvegarde =====
+let spells=BASE.map((s,i)=>({...clone(s),base:i})), current=0, selected=-1, history=[];
+const num=(v,d,a,b)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
+const color=c=>/^#[0-9a-f]{6}$/i.test(c)?c:"#ffffff";
+function clean(s){
+  return {name:String(s.name||"Sort").slice(0,30),type:TYPES[s.type]?s.type:"projectile",radius:num(s.radius,3,1,10),speed:num(s.speed,18,5,40),cooldown:num(s.cooldown,1,.1,4),
+    ...(Number.isInteger(s.base)&&BASE[s.base]?{base:s.base}:{}),
+    parts:(Array.isArray(s.parts)?s.parts:[]).slice(0,40).filter(p=>SHAPES[p.shape]||FX[p.shape]).map(p=>({shape:p.shape,color:color(p.color),anim:ANIMS[p.anim]?p.anim:"none",rate:num(p.rate,1,.2,5),
+      ...(Array.isArray(p.path)&&p.path.length>1?{path:p.path.slice(0,160).map(q=>[0,1,2].map(i=>num(q&&q[i],0,-8,8)))}:{}),
+      x:num(p.x,0,-4,4),y:num(p.y,0,-4,4),z:num(p.z,0,-4,4),sx:num(p.sx,1,.1,3),sy:num(p.sy,1,.1,3),sz:num(p.sz,1,.1,3),rx:num(p.rx,0,-180,180),ry:num(p.ry,0,-180,180),rz:num(p.rz,0,-180,180)}))};
+}
+try{const s=JSON.parse(localStorage.getItem(SAVE)); if(s&&s.length) spells=s.map(clean)}catch(e){}
+const save=()=>{try{localStorage.setItem(SAVE,JSON.stringify(spells))}catch(e){}};
+const spell=()=>spells[current];
+function remember(){history.push(JSON.stringify({spells,current})); if(history.length>40) history.shift()}
+
+// ===== 3D =====
+const view=$("view"), scene=new THREE.Scene(); scene.background=new THREE.Color(0x0b0820);
+const camera=new THREE.PerspectiveCamera(50,1,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); view.prepend(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x33224d,1.8));
+const sun=new THREE.DirectionalLight(0xffffff,1.5); sun.position.set(5,8,6); scene.add(sun);
+const grid=new THREE.GridHelper(10,10,0x6d54a8,0x2e2352); grid.position.y=-2.5; scene.add(grid);
+
+const geometries={cube:new THREE.BoxGeometry(1,1,1),black:new THREE.BoxGeometry(1,1,1),sphere:new THREE.SphereGeometry(.6,20,14),
+  cylinder:new THREE.CylinderGeometry(.4,.4,1.4,20),cone:new THREE.ConeGeometry(.55,1.3,20),ring:new THREE.TorusGeometry(.9,.1,10,40),crystal:new THREE.OctahedronGeometry(.7),
+  bolt:new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0,1.5,0],[.4,.9,0],[-.3,.35,.1],[.35,-.2,-.1],[-.25,-.8,0],[0,-1.5,0]].map(v=>new THREE.Vector3(...v)),false,"catmullrom",0),50,.08,6),
+  dot:new THREE.TetrahedronGeometry(.09)};
+const flat=(shape,depth=.25)=>new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false}).center();
+{
+  const star=new THREE.Shape();
+  for(let i=0;i<10;i++){const a=i*Math.PI/5+Math.PI/2, r=i%2?.38:.9; star[i?"lineTo":"moveTo"](Math.cos(a)*r,Math.sin(a)*r)}
+  const heart=new THREE.Shape(); heart.moveTo(0,-.7); heart.bezierCurveTo(-1.3,.1,-.7,1.1,0,.4); heart.bezierCurveTo(.7,1.1,1.3,.1,0,-.7);
+  const arrow=new THREE.Shape(); [[0,.9],[.6,.2],[.2,.2],[.2,-.9],[-.2,-.9],[-.2,.2],[-.6,.2]].forEach((q,i)=>arrow[i?"lineTo":"moveTo"](...q));
+  const moon=new THREE.Shape(); moon.absarc(0,0,.8,Math.PI*.35,Math.PI*1.65,false); moon.quadraticCurveTo(-.55,0,Math.cos(Math.PI*.35)*.8,Math.sin(Math.PI*.35)*.8);
+  const turns=Array.from({length:80},(_,i)=>{const k=i/79, a=k*Math.PI*6; return new THREE.Vector3(Math.cos(a)*.55,k*2-1,Math.sin(a)*.55)});
+  Object.assign(geometries,{star:flat(star),heart:flat(heart,.3),arrow:flat(arrow),moon:flat(moon),
+    pyramid:new THREE.ConeGeometry(.8,1,4),disc:new THREE.CylinderGeometry(.9,.9,.1,32),rock:new THREE.DodecahedronGeometry(.7),
+    spiral:new THREE.TubeGeometry(new THREE.CatmullRomCurve3(turns),120,.07,6)});
+}
+const basic=(c,o=1)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,depthWrite:o===1});
+
+// Une pièce = un groupe : forme simple ou petit effet de particules
+function makePart(p){
+  const g=new THREE.Group();
+  if(FX[p.shape]){
+    if(p.shape==="light"){
+      for(const [r,o] of [[.35,.5],[.7,.22],[1.1,.1]]){const m=new THREE.Mesh(geometries.sphere,basic(p.color,o)); m.scale.setScalar(r/.6); g.add(m)}
+    }else for(let i=0;i<(p.shape==="tornado"?60:24);i++){
+      const m=new THREE.Mesh(["smoke","bubbles"].includes(p.shape)?geometries.sphere:geometries.dot,basic(p.color,.8));
+      m.userData={dir:new THREE.Vector3().randomDirection(),phase:Math.random()}; g.add(m);
+    }
+  }else{
+    const mat=p.shape==="black"||p.color==="#000000"
+      ? new THREE.MeshStandardMaterial({color:p.color,roughness:.35,metalness:.4,transparent:true})
+      : new THREE.MeshStandardMaterial({color:p.color,emissive:p.color,emissiveIntensity:.45,roughness:.5,transparent:true});
+    g.add(new THREE.Mesh(geometries[p.shape],mat));
+  }
+  return g;
+}
+const STEP=.05;   // un point du dessin toutes les 0,05 s
+// Place et anime une pièce au temps t
+function animatePart(g,p,t){
+  const k=t*p.rate, d=Math.PI/180;
+  g.position.set(p.x,p.y,p.z); g.rotation.set(p.rx*d,p.ry*d,p.rz*d); g.scale.set(p.sx,p.sy,p.sz); g.visible=true;
+  if(p.anim==="spin"){g.rotation.y+=k*2.5; g.rotation.x+=k*1.3}
+  if(p.anim==="orbit"){const r=Math.max(.9,Math.hypot(p.x,p.z)), a=k*2.5+Math.atan2(p.z,p.x); g.position.x=Math.cos(a)*r; g.position.z=Math.sin(a)*r}
+  if(p.anim==="grow") g.scale.multiplyScalar(.2+(k*.8%1)*1.6);
+  if(p.anim==="shrink") g.scale.multiplyScalar(1.8-(k*.8%1)*1.6);
+  if(p.anim==="pulse") g.scale.multiplyScalar(1+Math.sin(k*5)*.25);
+  if(p.anim==="blink") g.visible=Math.sin(k*9)>-.2;
+  if(p.anim==="shake"){g.position.x+=(Math.random()-.5)*.12*p.rate; g.position.y+=(Math.random()-.5)*.12*p.rate}
+  if(p.anim==="rise") g.position.y+=(k*.7%1)*2-1;
+  if(p.anim==="side") g.position.x+=Math.sin(k*3)*1.3;
+  if(p.anim==="bounce") g.position.y+=Math.abs(Math.sin(k*4))*1.3;
+  if(p.anim==="forward") g.position.z+=Math.sin(k*3)*1.3;
+  if(p.anim==="helix"){g.position.x+=Math.cos(k*5)*.9; g.position.z+=Math.sin(k*5)*.9; g.position.y+=(k*.5%1)*2.4-1.2}
+  if(p.anim==="swing") g.rotation.z+=Math.sin(k*3.5)*.9;
+  if((p.anim==="path"||p.anim==="pingpong")&&p.path){
+    const n=p.path.length-1; let i=k/STEP;
+    if(p.anim==="path") i%=n; else{i%=2*n; if(i>n) i=2*n-i}
+    const a=Math.floor(i), b=Math.min(n,a+1), f=i-a, q=p.path;
+    g.position.x+=q[a][0]+(q[b][0]-q[a][0])*f; g.position.y+=q[a][1]+(q[b][1]-q[a][1])*f; g.position.z+=q[a][2]+(q[b][2]-q[a][2])*f;
+  }
+  if(p.shape==="bubbles"||p.shape==="tornado"||p.shape==="electric"||p.shape==="magic") g.children.forEach((m,n)=>{
+    const u=m.userData, life=(u.phase+k*.6)%1;
+    if(p.shape==="bubbles"){m.position.set(u.dir.x*.8+Math.sin(k*3+n)*.1,life*2-1,u.dir.z*.8); m.scale.setScalar(.1+u.phase*.2); m.material.opacity=.6*(1-life)}
+    if(p.shape==="tornado"){const h=n/g.children.length, a=h*18+k*7, rad=.2+h*1.1; m.position.set(Math.cos(a)*rad,h*2.6-1.3,Math.sin(a)*rad); m.scale.setScalar(1.3)}
+    if(p.shape==="electric"){m.position.copy(u.dir).multiplyScalar(.5+Math.random()*.8); m.scale.set(.4,2+Math.random()*3,.4); m.rotation.set(Math.random()*6,Math.random()*6,0); m.visible=Math.random()>.5}
+    if(p.shape==="magic"){m.position.set(u.dir.x*1.3,1.3-life*2.6,u.dir.z*1.3); m.rotation.y=k*4+n; m.material.opacity=1-life*.7}
+  });
+  if(p.shape==="sparks"||p.shape==="flames"||p.shape==="smoke") for(const m of g.children){
+    const u=m.userData, life=(u.phase+k*(p.shape==="sparks"?1.6:.7))%1;
+    if(p.shape==="sparks"){m.position.copy(u.dir).multiplyScalar(life*1.6); m.scale.setScalar(1-life*.7)}
+    else{m.position.set(u.dir.x*.55*(1-life*.5),u.dir.y*.3+life*1.3,u.dir.z*.55*(1-life*.5));
+      m.scale.setScalar(p.shape==="smoke"?.12+life*.4:2.2*(1-life)); m.material.opacity=p.shape==="smoke"?.3*(1-life):1-life}
+  }
+}
+function makeModel(s){const g=new THREE.Group(); for(const p of s.parts) g.add(makePart(p)); return g}
+function animateModel(g,s,t){s.parts.forEach((p,i)=>animatePart(g.children[i],p,t))}
+function dispose(o){scene.remove(o); o.traverse(m=>{if(m.material) m.material.dispose()})}
+
+let model=null, outline=null, recording=false, trail=null;
+function rebuild(){
+  if(model) dispose(model);
+  model=makeModel(spell()); scene.add(model);
+}
+
+// ===== Essai sur une petite planète =====
+let testing=false, planet=null, shots=[], testClock=0, nextShot=0;
+const PR=6, PX=7;
+function newPlanet(){
+  if(planet){dispose(planet); planet.geometry.dispose()}
+  const g=new THREE.SphereGeometry(PR,96,64);
+  planet=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x7c68a8,flatShading:true,roughness:.9,side:THREE.DoubleSide}));
+  planet.position.x=PX; scene.add(planet);
+}
+function crater(point,radius){
+  const local=point.clone().sub(planet.position), pos=planet.geometry.attributes.position, v=new THREE.Vector3();
+  const r=radius*.42;
+  for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i);
+    const d=v.distanceTo(local);
+    if(d<r){v.setLength(Math.max(.6,v.length()-(1-(d/r)**2)*r*.7)); pos.setXYZ(i,v.x,v.y,v.z)}
+  }
+  pos.needsUpdate=true; planet.geometry.computeVertexNormals();
+}
+function surfaceFrom(from){   // premier point de la planète en allant vers son centre
+  const ray=new THREE.Raycaster(from,planet.position.clone().sub(from).normalize());
+  const h=ray.intersectObject(planet)[0]; return h?h.point:planet.position.clone();
+}
+function fire(){
+  const s=spell(), start=new THREE.Vector3(-7,(Math.random()-.5)*3,(Math.random()-.5)*3);
+  const target=surfaceFrom(start), m=makeModel(s); scene.add(m);
+  const shot={s:clone(s),m,start,target,t:0,done:false};
+  const dist=start.distanceTo(target);
+  shot.travel= s.type==="projectile"||s.type==="blast" ? dist/s.speed : 0;
+  shot.life=shot.travel+({strike:.35,beam:.15,wave:1,blast:.9,projectile:.3})[s.type];
+  if(s.type==="beam"){
+    const line=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,dist,8),basic(s.parts[0]?.color||"#ffffff",.85));
+    line.position.copy(start).lerp(target,.5); line.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),target.clone().sub(start).normalize());
+    scene.add(line); shot.line=line;
+  }
+  shots.push(shot);
+}
+function updateShots(dt){
+  for(let i=shots.length-1;i>=0;i--){
+    const h=shots[i]; h.t+=dt; animateModel(h.m,h.s,h.t);
+    const size=.35+h.s.radius*.07;
+    if(h.t<h.travel){h.m.position.copy(h.start).lerp(h.target,h.t/h.travel); h.m.scale.setScalar(size)}
+    else{
+      if(!h.done){h.done=true; crater(h.target,h.s.radius)}
+      const k=(h.t-h.travel)/(h.life-h.travel);
+      h.m.position.copy(h.target);
+      const grow={wave:.5+k*h.s.radius*.45,blast:.5+k*h.s.radius*.35,strike:size*1.8,beam:size,projectile:size*(1+k)}[h.s.type];
+      h.m.scale.setScalar(grow);
+      if(h.s.type==="wave") h.m.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),h.target.clone().sub(planet.position).normalize());
+    }
+    if(h.t>=h.life){dispose(h.m); if(h.line){dispose(h.line); h.line.geometry.dispose()} shots.splice(i,1)}
+  }
+}
+function setMode(t){
+  testing=t; selected=-1; recording=false; for(const h of shots){dispose(h.m); if(h.line){dispose(h.line);h.line.geometry.dispose()}} shots=[];
+  $("build").classList.toggle("on",!t); $("test").classList.toggle("on",t);
+  model.visible=!t; grid.visible=!t;
+  if(t){newPlanet(); nextShot=0} else if(planet){dispose(planet); planet.geometry.dispose(); planet=null}
+  orbit.dist=t?27:11; orbit.yaw=t?-.65:.6; orbit.pitch=t?.25:.35;
+  $("help").textContent=t?"Le sort est lancé en boucle. Change les réglages à droite pour voir la différence.":"Clique une pièce et glisse pour la déplacer · Glisse dans le vide pour tourner · Molette pour zoomer · Suppr efface · Ctrl+Z annule";
+  panels();
+}
+
+// ===== Panneaux =====
+function slider(box,label,obj,key,min,max,step){
+  const l=document.createElement("label"), i=document.createElement("input");
+  l.textContent=label; i.type="range"; i.min=min; i.max=max; i.step=step; i.value=obj[key];
+  i.onpointerdown=remember; i.oninput=()=>{obj[key]=+i.value; save()}; l.append(i); box.append(l);
+}
+function choice(box,label,obj,key,options){
+  const l=document.createElement("label"), s=document.createElement("select"); l.textContent=label;
+  for(const [v,n] of Object.entries(options)) s.add(new Option(n,v));
+  s.value=obj[key]; s.onchange=()=>{remember(); obj[key]=s.value; save()}; l.append(s); box.append(l);
+}
+function button(box,text,fn){const b=document.createElement("button"); b.textContent=text; b.onclick=fn; box.append(b); return b}
+function panels(){
+  $("list").textContent="";
+  spells.forEach((s,i)=>{const b=button($("list"),(s.base!==undefined?"★ ":"")+s.name,()=>{current=i; selected=-1; recording=false; rebuild(); setMode(testing)}); if(i===current) b.className="on"});
+  const s=spell(); $("name").value=s.name;
+  $("del").disabled=s.base!==undefined; $("orig").disabled=s.base===undefined;
+  const sp=$("spellProps"); sp.textContent="";
+  choice(sp,"Type",s,"type",TYPES);
+  slider(sp,"Taille du trou",s,"radius",1,10,.5);
+  slider(sp,"Vitesse",s,"speed",5,40,1);
+  slider(sp,"Recharge (s)",s,"cooldown",.1,4,.1);
+  const box=$("partProps"); box.textContent="";
+  const p=s.parts[selected];
+  if(!p||testing){box.textContent=testing?"Reviens sur « Construire » pour modifier les pièces.":"Clique sur une pièce dans la vue."; return}
+  const title=document.createElement("div"); title.textContent=SHAPES[p.shape]||FX[p.shape]; box.append(title);
+  const head=document.createElement("h3"); head.textContent="Mouvement"; box.append(head);
+  const rec=button(box,recording?"Glisse la pièce dans la vue…":"● Dessiner mon mouvement",()=>{recording=!recording; panels()});
+  rec.className="rec"+(recording?" on":"");
+  const moves=document.createElement("div"); moves.className="grid"; box.append(moves);
+  for(const [k,n] of Object.entries(ANIMS)){
+    if((k==="path"||k==="pingpong")&&!p.path) continue;
+    const b=button(moves,n,()=>{remember(); p.anim=k; recording=false; panels(); save()}); if(p.anim===k) b.className="on";
+  }
+  slider(box,"Vitesse",p,"rate",.2,5,.1);
+  const look=document.createElement("h3"); look.textContent="Apparence et place"; box.append(look);
+  const c=document.createElement("label"), ci=document.createElement("input"); c.textContent="Couleur"; ci.type="color"; ci.value=p.color;
+  ci.onfocus=remember; ci.oninput=()=>{p.color=ci.value; rebuild(); save()}; c.append(ci); box.append(c);
+  slider(box,"Largeur",p,"sx",.1,3,.1); slider(box,"Hauteur",p,"sy",.1,3,.1); slider(box,"Profondeur",p,"sz",.1,3,.1);
+  slider(box,"Gauche / droite",p,"x",-4,4,.1); slider(box,"Bas / haut",p,"y",-4,4,.1); slider(box,"Arrière / avant",p,"z",-4,4,.1);
+  slider(box,"Pencher avant",p,"rx",-180,180,5); slider(box,"Pivoter",p,"ry",-180,180,5); slider(box,"Pencher côté",p,"rz",-180,180,5);
+  const row=document.createElement("div"); row.className="grid"; box.append(row);
+  button(row,"Dupliquer",()=>{if(s.parts.length>=40) return; remember(); s.parts.push({...p,x:Math.min(4,p.x+.5)}); selected=s.parts.length-1; refresh()});
+  button(row,"Effacer",removePart);
+}
+function refresh(){rebuild(); panels(); save()}
+function removePart(){if(selected<0||testing) return; remember(); spell().parts.splice(selected,1); selected=-1; refresh()}
+function addPart(shape,c){
+  if(spell().parts.length>=40){alert("40 pièces maximum par sort."); return}
+  if(testing) setMode(false);
+  remember(); spell().parts.push(P(shape,c)); selected=spell().parts.length-1; refresh();
+}
+const DEFAULT={cube:"#8deaff",black:"#000000",sphere:"#ffcc55",cylinder:"#c7a2ff",cone:"#ff8a5a",ring:"#b58aff",crystal:"#7affc0",bolt:"#9fe8ff",sparks:"#ffe0a0",flames:"#ff6a2a",smoke:"#8a8090",light:"#b58aff",star:"#ffe066",heart:"#ff5c8a",pyramid:"#e0b060",disc:"#7ad7ff",rock:"#8a7a70",spiral:"#7affc0",arrow:"#ff8a5a",moon:"#d8d4ff",bubbles:"#9fe8ff",tornado:"#c9c4e8",electric:"#8fd0ff",magic:"#ffb8f0"};
+for(const [k,n] of Object.entries(SHAPES)) button($("shapes"),n,()=>addPart(k,DEFAULT[k]));
+for(const [k,n] of Object.entries(FX)) button($("fx"),n,()=>addPart(k,DEFAULT[k]));
+$("name").onchange=()=>{remember(); spell().name=$("name").value.trim()||"Sort"; panels(); save()};
+function addSpell(s){remember(); spells.push(s); current=spells.length-1; selected=-1; refresh(); setMode(false)}
+$("new").onclick=()=>addSpell({name:"Mon sort "+(spells.length-4),type:"projectile",radius:3,speed:18,cooldown:1,parts:[P("sphere","#8deaff")]});
+$("copy").onclick=()=>{const s=clone(spell()); delete s.base; s.name=(s.name+" (copie)").slice(0,30); addSpell(s)};
+$("del").onclick=()=>{if(spell().base!==undefined||!confirm("Supprimer « "+spell().name+" » ?")) return; remember(); spells.splice(current,1); current=0; selected=-1; refresh(); setMode(false)};
+$("orig").onclick=()=>{const i=spell().base; if(i===undefined) return; remember(); spells[current]={...clone(BASE[i]),base:i}; selected=-1; refresh()};
+$("build").onclick=()=>setMode(false); $("test").onclick=()=>setMode(true);
+function undo(){const h=history.pop(); if(!h) return; const o=JSON.parse(h); spells=o.spells; current=o.current; selected=-1; refresh()}
+$("undo").onclick=undo;
+$("export").onclick=()=>{
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(spells,null,1)],{type:"application/json"}));
+  a.download="mes_sorts.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("import").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=""; if(!f) return;
+  try{
+    const list=JSON.parse(await f.text()); if(!Array.isArray(list)) throw 0;
+    remember();
+    // on ajoute sans écraser : les doublons exacts sont ignorés
+    const seen=new Set(spells.map(s=>JSON.stringify(clean(s))));
+    for(const raw of list){const s=clean(raw); if(seen.has(JSON.stringify(s))) continue; delete s.base; spells.push(s)}
+    refresh();
+  }catch(err){alert("Ce fichier n'est pas une sauvegarde de sorts.")}
+};
+addEventListener("keydown",e=>{
+  if(e.target.id==="name") return;
+  if(e.key==="Delete"||e.key==="Backspace") removePart();
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault(); undo()}
+});
+
+// ===== Souris : choisir, déplacer, tourner =====
+const orbit={yaw:.6,pitch:.35,dist:11}, ray=new THREE.Raycaster(), el=renderer.domElement;
+let drag=null;
+const mouse=e=>{const r=el.getBoundingClientRect(); return new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1)};
+function pick(e){
+  ray.setFromCamera(mouse(e),camera);
+  const hit=ray.intersectObject(model,true)[0]; if(!hit) return -1;
+  let o=hit.object; while(o.parent!==model) o=o.parent; return model.children.indexOf(o);
+}
+el.onpointerdown=e=>{
+  el.setPointerCapture(e.pointerId);
+  let i=testing||e.button!==0?-1:pick(e);
+  if(recording&&!testing&&e.button===0&&selected>=0) i=selected;   // on dessine la pièce choisie
+  if(i>=0){
+    if(i!==selected) recording=false;
+    selected=i; panels(); remember();
+    const p=spell().parts[i], point=new THREE.Vector3(p.x,p.y,p.z);
+    const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()),point);
+    const first=ray.ray.intersectPlane(plane,new THREE.Vector3());
+    drag={part:p,index:i,plane,offset:first?point.sub(first):new THREE.Vector3(),moved:false};
+    if(recording){drag.rec=[[0,0,0]]; drag.from=first||new THREE.Vector3(); drag.t0=performance.now(); drag.last=[0,0,0]}
+  }else drag={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};
+};
+el.onpointermove=e=>{
+  if(!drag) return;
+  if(drag.part){
+    ray.setFromCamera(mouse(e),camera);
+    const q=ray.ray.intersectPlane(drag.plane,new THREE.Vector3()); if(!q) return;
+    if(drag.rec){addPoint(); drag.last=q.sub(drag.from).toArray().map(v=>Math.round(Math.max(-8,Math.min(8,v))*100)/100); drag.moved=true; return}
+    q.add(drag.offset); drag.moved=true;
+    for(const a of ["x","y","z"]) drag.part[a]=Math.round(Math.max(-4,Math.min(4,q[a]))*10)/10;
+  }else{
+    orbit.yaw-=(e.clientX-drag.x)*.008; orbit.pitch=Math.max(-1.4,Math.min(1.4,orbit.pitch+(e.clientY-drag.y)*.008));
+    drag.x=e.clientX; drag.y=e.clientY;
+  }
+};
+// ajoute des points à intervalle régulier, y compris quand la souris s'arrête
+function addPoint(){
+  if(!drag||!drag.rec) return;
+  const want=Math.min(160,Math.floor((performance.now()-drag.t0)/1000/STEP)+1);
+  while(drag.rec.length<want) drag.rec.push(drag.last.slice());
+}
+el.onpointercancel=()=>{drag=null};
+el.onpointerup=e=>{
+  if(drag&&drag.rec){
+    addPoint(); drag.rec.push(drag.last.slice()); if(drag.rec.length>160) drag.rec.length=160;
+    if(drag.moved){drag.part.path=drag.rec; drag.part.anim="path"; drag.part.rate=1; recording=false; save()} else history.pop();
+    panels();
+  }else if(drag&&drag.part){if(drag.moved){panels(); save()} else history.pop()}
+  else if(drag&&!testing&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<4){selected=-1; panels()}
+  drag=null;
+};
+el.onwheel=e=>{e.preventDefault(); orbit.dist=Math.max(4,Math.min(45,orbit.dist*(e.deltaY>0?1.1:.9)))};
+el.oncontextmenu=e=>e.preventDefault();
+
+// ===== Boucle =====
+function resize(){const w=view.clientWidth,h=view.clientHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix()}
+addEventListener("resize",resize);
+const clock=new THREE.Clock(); let time=0, frozen=false;
+$("pause").onclick=()=>{frozen=!frozen; $("pause").classList.toggle("on",frozen)};
+function frame(){
+  requestAnimationFrame(frame);
+  const dt=Math.min(clock.getDelta(),.05); if(!frozen) time+=dt;
+  const c=Math.cos(orbit.pitch);
+  camera.position.set(Math.sin(orbit.yaw)*c,Math.sin(orbit.pitch),Math.cos(orbit.yaw)*c).multiplyScalar(orbit.dist);
+  if(testing) camera.position.x+=2;
+  camera.lookAt(testing?2:0,0,0);
+  if(testing){
+    nextShot-=dt; if(nextShot<=0&&spell().parts.length){fire(); nextShot=spell().cooldown}
+    updateShots(dt);
+  }else{
+    animateModel(model,spell(),time);
+    if(drag&&drag.part&&model.children[drag.index]){   // la pièce tenue suit la souris
+      const q=drag.part, o=drag.rec?drag.last:[0,0,0]; model.children[drag.index].position.set(q.x+o[0],q.y+o[1],q.z+o[2]);
+    }
+    if(outline){scene.remove(outline); outline.geometry.dispose(); outline.material.dispose(); outline=null}
+    if(model.children[selected]){outline=new THREE.BoxHelper(model.children[selected],0xffffff); scene.add(outline)}
+  }
+  if(trail){scene.remove(trail); trail.geometry.dispose(); trail.material.dispose(); trail=null}
+  const sel=!testing&&spell().parts[selected], pts=sel&&(drag&&drag.rec?drag.rec:(sel.anim==="path"||sel.anim==="pingpong")&&sel.path);
+  if(pts){
+    trail=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(q=>new THREE.Vector3(sel.x+q[0],sel.y+q[1],sel.z+q[2]))),new THREE.LineBasicMaterial({color:0xff6b7d}));
+    scene.add(trail);
+  }
+  if(testing&&outline){scene.remove(outline); outline.geometry.dispose(); outline.material.dispose(); outline=null}
+  renderer.render(scene,camera);
+}
+resize(); rebuild(); setMode(false); frame();
+</script>
+</body>
+</html>
